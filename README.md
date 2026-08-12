@@ -25,12 +25,12 @@ an accuracy contest. The thesis is a good starting point because it:
 That is the loop this repo automates:
 
 ```
-SportMonks (+ historical supplements)
-        → PostgreSQL
-        → features (general, rolling, Elo, momentum, ratings)
+Understat + football-data.co.uk + ClubElo
+        → data/processed/matches.csv
+        → leak-free features (home − away)
         → logistic regression P(H), P(D), P(A)
         → EV filter + Kelly stake
-        → settle and evaluate (accuracy, log-loss, ROI)
+        → evaluate vs bookmaker log-loss and ROI
 ```
 
 ## Data decision
@@ -78,22 +78,32 @@ Schema: [sql/001_schema.sql](sql/001_schema.sql).
 python3.10 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env   # add SPORTMONKS_API_TOKEN
-docker compose up -d
-PYTHONPATH=src python scripts/run_pipeline.py check-config
 PYTHONPATH=src pytest
 ```
+
+## Train the first model (free data)
+
+This is the current path. No API key. Understat supplies xG and PPDA, football-data.co.uk supplies Bet365 1X2 odds, ClubElo supplies pre-match ratings. Features for match *t* are built only from matches before *t*.
+
+```bash
+PYTHONPATH=src python scripts/ingest_free.py --start-season 2018 --end-season 2024
+PYTHONPATH=src python scripts/train_model.py --test-season 2024
+```
+
+Ingest caches raw files under `data/raw/` so re-runs are cheap. The joined panel lands in `data/processed/matches.csv`. Training writes `models/logistic_1x2.joblib` and `models/metrics.json`.
+
+Default split: train on 2018/19–2023/24, test on 2024/25. Log-loss is reported against de-vigged Bet365 odds on the same test matches — that is the number that matters.
 
 ## Project layout
 
 ```
 src/football_prediction/
-  ingest/       SportMonks API client
-  features/     home-minus-away, Elo, momentum, rolling means
+  ingest/       Understat, football-data.co.uk, ClubElo, SportMonks client
+  features/     leak-free panel, home-minus-away, Elo, momentum
   models/       multinomial logistic regression
   betting/      de-vig implied probs, EV, Kelly
   evaluate/     accuracy, log-loss, Brier, ROI
-  db/           PostgreSQL connection
+  training.py   season hold-out fit and bookmaker comparison
   pipeline.py   predict → bet → settle loop
 ```
 
@@ -109,7 +119,4 @@ src/football_prediction/
 
 ## Status
 
-Scaffold: config, schema, SportMonks client, thesis feature maths, classifier,
-Kelly/EV betting, evaluation, and tests. Next: ingest Big 5 history into
-Postgres, build the feature store, train on a held-out season, then wire a
-scheduler around upcoming fixtures.
+Free ingest and training are in place. Next: inspect the held-out log-loss vs bookmakers, then add a live odds client only if the model has an edge.

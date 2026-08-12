@@ -26,6 +26,24 @@ built in five families, always as **home minus away**:
 Best model: **logistic regression**, lookback **7**, forward feature selection
 optimising **log-loss**. Betting: **Kelly × EV ≥ 0.05**, Bet365 pre-match odds.
 
+## Recommended stack (max signal, min spend)
+
+Do not buy SportMonks until the model shows edge on free history. The thesis
+features with the most weight — xG, odds, Elo, rest, momentum — have **more
+seasons for free** than SportMonks sells.
+
+| Phase | Sources | Cost | Why |
+| --- | --- | --- | --- |
+| Train / backtest | [Understat](https://understat.com) (xG + shots, Big 5 from 2014/15), [football-data.co.uk](https://www.football-data.co.uk/) (results + Bet365/Pinnacle odds), [ClubElo](http://clubelo.com) | £0 | This is the training signal. Use `soccerdata` to pull aligned frames. |
+| Optional VAEP | WhoScored events via `soccerdata` → `socceraction` (VAEP/PPDA) | £0, fragile | Closest to the thesis. Scrape once, cache in Postgres. Do not poll live. |
+| Live trading | [API-Football Pro](https://www.api-football.com/pricing) | **$19/mo** | Fixtures, lineups, stats, pre-match and in-play odds in one plan. Free tier (100 calls/day) is enough to prototype. |
+| If the live feed is the bottleneck | SportMonks Starter + Odds | ~€43/mo | Better uptime and IDs. Still skip their xG/Predictions add-ons. |
+
+Skip: SportMonks xG (€19–199/mo, only from 2024/25), SportMonks historical
+add-on, The Odds API Business ($99/mo, shallower history than the free CSVs),
+StatsBomb IQ / Wyscout / Opta (£3k+/year). FBref lost its Opta licence in
+January 2026 — historical archive only, not a live advanced-stats feed.
+
 ## Can SportMonks supply that?
 
 **As the live trading backbone, yes. As a 1:1 thesis replica, no.**

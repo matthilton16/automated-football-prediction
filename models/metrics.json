@@ -1,0 +1,64 @@
+{
+  "n_train": 10146,
+  "n_test": 1724,
+  "model_log_loss": 0.959571630414336,
+  "bookmaker_log_loss": 0.961319395780307,
+  "accuracy": 0.5440835266821346,
+  "brier": 0.5698812030274636,
+  "n_bets": 476,
+  "roi": 0.11382795220508983,
+  "feature_names": [
+    "market_pinnacle_home",
+    "market_pinnacle_draw",
+    "diff_missing_regulars",
+    "diff_venue_xg_chain",
+    "diff_xi_attack_form",
+    "diff_lookback_ppda",
+    "diff_lookback_xg",
+    "diff_rest_days",
+    "diff_lookback_xg_chain_conceded",
+    "diff_venue_xa"
+  ],
+  "selection_path": [
+    {
+      "feature": "market_pinnacle_home",
+      "val_log_loss": 0.9551309694175241
+    },
+    {
+      "feature": "market_pinnacle_draw",
+      "val_log_loss": 0.9528141682525554
+    },
+    {
+      "feature": "diff_missing_regulars",
+      "val_log_loss": 0.9519377158759814
+    },
+    {
+      "feature": "diff_venue_xg_chain",
+      "val_log_loss": 0.9511961495117406
+    },
+    {
+      "feature": "diff_xi_attack_form",
+      "val_log_loss": 0.9505013459744632
+    },
+    {
+      "feature": "diff_lookback_ppda",
+      "val_log_loss": 0.9499063006197901
+    },
+    {
+      "feature": "diff_lookback_xg",
+      "val_log_loss": 0.9494251741632468
+    },
+    {
+      "feature": "diff_rest_days",
+      "val_log_loss": 0.9489915094408222
+    },
+    {
+      "feature": "diff_lookback_xg_chain_conceded",
+      "val_log_loss": 0.9487445047598224
+    },
+    {
+      "feature": "diff_venue_xa",
+      "val_log_loss": 0.9485484283603784
+    }
+  ]
+}
