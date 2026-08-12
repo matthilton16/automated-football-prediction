@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+dist/
+build/
+
+# Secrets and local overrides
+.env
+
+# Data and model artefacts
+data/raw/
+data/processed/
+models/*.pkl
+models/*.joblib
+
+# Databases
+*.db
+*.sqlite
+
+# macOS / editor
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Logs
+*.log
