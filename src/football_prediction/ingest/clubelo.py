@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 from datetime import date
 from pathlib import Path
@@ -11,7 +12,8 @@ import pandas as pd
 from requests import Session
 
 from football_prediction.ingest.http import cached_get, make_session
-from football_prediction.ingest.team_names import clubelo_slug
+from football_prediction.ingest.squads import CLUBELO_COUNTRY_TO_LEAGUE, squad_for_season
+from football_prediction.ingest.team_names import clubelo_slug, normalize_team_name
 
 
 def fetch_clubelo_histories(
@@ -116,3 +118,69 @@ def elo_on_date(
             return None
         return float(earlier.iloc[-1]["elo"])
     return float(active.iloc[-1]["elo"])
+
+
+def fetch_clubelo_upcoming_fixtures(
+    season: int,
+    cache_dir: Path,
+    kickoff_from: pd.Timestamp | None = None,
+    kickoff_to: pd.Timestamp | None = None,
+    refresh: bool = True,
+    session: Session | None = None,
+) -> pd.DataFrame:
+    """Near-term ClubElo fixtures, restricted to the current Big 5 squads.
+
+    ClubElo’s /Fixtures dump mixes top flights with second divisions and
+    only covers the next few days. Squad filtering drops Championship /
+    2. Bundesliga rows.
+    """
+    http: Session = session or make_session()
+    cache_path: Path = cache_dir / "clubelo" / "fixtures.csv"
+    raw: bytes = cached_get(
+        http,
+        "http://api.clubelo.com/Fixtures",
+        cache_path,
+        refresh=refresh,
+    )
+    try:
+        frame: pd.DataFrame = pd.read_csv(io.BytesIO(raw))
+    except Exception as exc:
+        raise RuntimeError("Could not parse ClubElo fixtures CSV") from exc
+    if frame.empty:
+        return frame
+
+    squads = squad_for_season(season)
+    rows: List[dict[str, object]] = []
+    for row in frame.itertuples(index=False):
+        league: str | None = CLUBELO_COUNTRY_TO_LEAGUE.get(str(row.Country))
+        if league is None:
+            continue
+        home_team: str = normalize_team_name(str(row.Home))
+        away_team: str = normalize_team_name(str(row.Away))
+        allowed: set[str] = squads[league]
+        if home_team not in allowed or away_team not in allowed:
+            continue
+        kickoff: pd.Timestamp = pd.to_datetime(str(row.Date)) + pd.Timedelta(hours=15)
+        source_key: str = f"{league}|{kickoff.date()}|{home_team}|{away_team}"
+        source_id: int = int(hashlib.sha1(source_key.encode("utf-8")).hexdigest()[:8], 16)
+        rows.append(
+            {
+                "source_id": source_id,
+                "league": league,
+                "season": season,
+                "kickoff": kickoff,
+                "home_team": home_team,
+                "away_team": away_team,
+                "home_team_raw": str(row.Home),
+                "away_team_raw": str(row.Away),
+                "result": None,
+            }
+        )
+    upcoming: pd.DataFrame = pd.DataFrame(rows)
+    if upcoming.empty:
+        return upcoming
+    if kickoff_from is not None:
+        upcoming = upcoming[upcoming["kickoff"] >= pd.Timestamp(kickoff_from)]
+    if kickoff_to is not None:
+        upcoming = upcoming[upcoming["kickoff"] <= pd.Timestamp(kickoff_to)]
+    return upcoming.sort_values("kickoff").reset_index(drop=True)

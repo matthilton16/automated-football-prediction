@@ -13,6 +13,7 @@ from football_prediction.features.panel import build_feature_table
 from football_prediction.models.classifier import SUPPORTED_MODELS
 from football_prediction.training import (
     TrainResult,
+    evaluate_market_slices,
     evaluate_split,
     forward_select,
     save_metrics,
@@ -23,12 +24,17 @@ from football_prediction.training import (
 
 def main(argv: List[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Train the thesis 1X2 model")
-    parser.add_argument("--test-season", type=int, default=2024)
+    parser.add_argument("--test-season", type=int, default=2025)
     parser.add_argument("--lookback", type=int, default=7)
     parser.add_argument(
         "--all-features",
         action="store_true",
         help="Skip forward selection and train on every diff_ column",
+    )
+    parser.add_argument(
+        "--refit-all",
+        action="store_true",
+        help="After hold-out evaluation, refit selected features on train+test for live use",
     )
     parser.add_argument(
         "--model",
@@ -73,13 +79,30 @@ def main(argv: List[str] | None = None) -> int:
             validation=validation,
         )
         model_metrics, bookie_metrics, betting = evaluate_split(config, classifier, test)
+        market_slices: dict[str, dict[str, object]] = evaluate_market_slices(
+            config, classifier, test
+        )
+        live_classifier = classifier
+        if args.refit_all:
+            full = pd.concat([train, test], ignore_index=True)
+            print(
+                f"Refitting {args.model} on {len(full)} matches through season "
+                f"{args.test_season} for live predictions",
+                flush=True,
+            )
+            live_classifier = train_classifier(
+                full,
+                lookback_matches=args.lookback,
+                feature_names=classifier.feature_names,
+                model_name=args.model,
+            )
     except Exception as exc:
         print(f"Training failed: {exc}")
         return 1
 
     model_dir: Path = PROJECT_ROOT / "models"
     model_path: Path = model_dir / f"{args.model}_1x2.joblib"
-    classifier.save(model_path)
+    live_classifier.save(model_path)
     features.to_csv(PROJECT_ROOT / "data" / "processed" / "features.csv", index=False)
     result = TrainResult(
         n_train=len(train),
@@ -92,6 +115,7 @@ def main(argv: List[str] | None = None) -> int:
         roi=betting.roi if betting is not None else 0.0,
         feature_names=classifier.feature_names,
         selection_path=selection_path,
+        market_slices=market_slices,
     )
     save_metrics(result, model_dir / "metrics.json")
     print(
@@ -110,6 +134,17 @@ def main(argv: List[str] | None = None) -> int:
     print(f"Saved model to {model_path}")
     if selection_path:
         print("selected: " + ", ".join(str(step["feature"]) for step in selection_path))
+    for source, slice_metrics in result.market_slices.items():
+        print(
+            "  {0}: n={1} logloss={2:.3f} (bookies {3:.3f}) bets={4} roi={5:.1%}".format(
+                source,
+                slice_metrics["n_test"],
+                slice_metrics["model_log_loss"],
+                slice_metrics["bookmaker_log_loss"],
+                slice_metrics["n_bets"],
+                slice_metrics["roi"],
+            )
+        )
     return 0
 
 

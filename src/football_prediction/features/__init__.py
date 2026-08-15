@@ -1,4 +1,4 @@
-from football_prediction.features.panel import build_feature_table
+from football_prediction.features.panel import build_feature_table, upcoming_feature_table
 from football_prediction.features.transforms import (
     difference_feature_row,
     expected_score,
@@ -11,6 +11,7 @@ from football_prediction.features.transforms import (
 
 __all__ = [
     "build_feature_table",
+    "upcoming_feature_table",
     "difference_feature_row",
     "expected_score",
     "home_minus_away",

@@ -136,3 +136,66 @@ def _parse_league_season(
             match_by_id[match_id][f"{prefix}_xpts"] = float(game["xpts"])
 
     return list(match_by_id.values())
+
+
+def fetch_upcoming_fixtures(
+    leagues: List[str],
+    season: int,
+    cache_dir: Path,
+    kickoff_from: pd.Timestamp | None = None,
+    kickoff_to: pd.Timestamp | None = None,
+    refresh: bool = True,
+    session: Session | None = None,
+) -> pd.DataFrame:
+    """Unplayed Understat fixtures for a season, optionally clipped to a window."""
+    http: Session = session or make_session()
+    try:
+        http.get("https://understat.com", timeout=30)
+    except Exception as exc:
+        raise RuntimeError("Could not open Understat homepage for session cookies") from exc
+
+    rows: List[Dict[str, Any]] = []
+    for league in leagues:
+        slug: str = UNDERSTAT_SLUGS[league]
+        payload: Dict[str, Any] = _load_league_season(http, cache_dir, slug, season, refresh)
+        rows.extend(_parse_upcoming_season(league, season, payload))
+    frame: pd.DataFrame = pd.DataFrame(rows)
+    if frame.empty:
+        return frame
+    frame["kickoff"] = pd.to_datetime(frame["kickoff"])
+    if kickoff_from is not None:
+        frame = frame[frame["kickoff"] >= pd.Timestamp(kickoff_from)]
+    if kickoff_to is not None:
+        frame = frame[frame["kickoff"] <= pd.Timestamp(kickoff_to)]
+    return frame.sort_values("kickoff").reset_index(drop=True)
+
+
+def _parse_upcoming_season(
+    league: str,
+    season: int,
+    payload: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    rows: List[Dict[str, Any]] = []
+    for match in payload.get("dates") or []:
+        if match.get("isResult"):
+            continue
+        home: Dict[str, Any] = match.get("h") or {}
+        away: Dict[str, Any] = match.get("a") or {}
+        home_title: str = str(home.get("title") or "")
+        away_title: str = str(away.get("title") or "")
+        if not home_title or not away_title:
+            continue
+        rows.append(
+            {
+                "source_id": int(match["id"]),
+                "league": league,
+                "season": season,
+                "kickoff": match["datetime"],
+                "home_team": normalize_team_name(home_title),
+                "away_team": normalize_team_name(away_title),
+                "home_team_raw": home_title,
+                "away_team_raw": away_title,
+                "result": None,
+            }
+        )
+    return rows

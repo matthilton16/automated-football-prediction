@@ -16,13 +16,18 @@ def main(argv: List[str] | None = None) -> int:
         description="Ingest Understat xG, football-data.co.uk odds, and ClubElo"
     )
     parser.add_argument("--start-season", type=int, default=2018)
-    parser.add_argument("--end-season", type=int, default=2024)
+    parser.add_argument("--end-season", type=int, default=2025)
     parser.add_argument(
         "--leagues",
         nargs="*",
         default=list(UNDERSTAT_SLUGS.keys()),
     )
     parser.add_argument("--refresh", action="store_true")
+    parser.add_argument(
+        "--refresh-elo",
+        action="store_true",
+        help="Re-download ClubElo histories even when season JSON/CSV caches exist",
+    )
     args = parser.parse_args(argv)
 
     cache_dir: Path = PROJECT_ROOT / "data" / "raw"
@@ -35,6 +40,7 @@ def main(argv: List[str] | None = None) -> int:
             end_season=args.end_season,
             cache_dir=cache_dir,
             refresh=args.refresh,
+            refresh_elo=args.refresh_elo,
         )
     except Exception as exc:
         print(f"Ingest failed: {exc}")

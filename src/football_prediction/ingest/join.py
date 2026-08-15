@@ -22,6 +22,7 @@ def build_match_panel(
     end_season: int,
     cache_dir: Path,
     refresh: bool = False,
+    refresh_elo: bool = False,
     session: Session | None = None,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     http: Session = session or make_session()
@@ -54,7 +55,7 @@ def build_match_panel(
     )
     print(f"Downloading ClubElo histories for {len(team_names)} teams...", flush=True)
     elo_history: pd.DataFrame = fetch_clubelo_histories(
-        team_names, cache_dir, refresh, http
+        team_names, cache_dir, refresh or refresh_elo, http
     )
     print("Attaching ClubElo ratings (day before kickoff)...", flush=True)
     with_elo: pd.DataFrame = attach_elo(merged, elo_history)
@@ -107,6 +108,12 @@ def build_match_panel(
         "pinnacle_home_close",
         "pinnacle_draw_close",
         "pinnacle_away_close",
+        "avg_home",
+        "avg_draw",
+        "avg_away",
+        "avg_home_close",
+        "avg_draw_close",
+        "avg_away_close",
     ]
     present: List[str] = [col for col in keep if col in with_elo.columns]
     panel: pd.DataFrame = with_elo[present].copy()

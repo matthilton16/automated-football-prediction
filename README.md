@@ -86,13 +86,29 @@ PYTHONPATH=src pytest
 This is the current path. No API key. Understat supplies xG and PPDA, football-data.co.uk supplies Bet365 1X2 odds, ClubElo supplies pre-match ratings. Features for match *t* are built only from matches before *t*.
 
 ```bash
-PYTHONPATH=src python scripts/ingest_free.py --start-season 2018 --end-season 2024
-PYTHONPATH=src python scripts/train_model.py --test-season 2024
+PYTHONPATH=src python scripts/ingest_free.py --start-season 2018 --end-season 2025
+PYTHONPATH=src python scripts/ingest_match_metrics.py
+PYTHONPATH=src python scripts/train_model.py --test-season 2025 --refit-all
 ```
 
-Ingest caches raw files under `data/raw/` so re-runs are cheap. The joined panel lands in `data/processed/matches.csv`. Training writes `models/logistic_1x2.joblib` and `models/metrics.json`.
+Ingest caches raw files under `data/raw/` so re-runs are cheap. The joined panel lands in `data/processed/matches.csv`. Training writes `models/logistic_1x2.joblib` and `models/metrics.json`. `--refit-all` keeps the 2025/26 hold-out metrics, then refits the selected features on every season through 2025/26 so the saved model can score 2026/27.
 
-Default split: train on 2018/19–2023/24, test on 2024/25. Log-loss is reported against de-vigged Bet365 odds on the same test matches — that is the number that matters.
+Default split: train on 2018/19–2024/25, test on 2025/26. Log-loss is reported against de-vigged Bet365 odds on the same test matches — that is the number that matters. Training also prints a **Pinnacle vs Avg** split: football-data.co.uk dropped Pinnacle after January 2026, so Feb–May uses consensus Avg as the sharp-book proxy. Read the Pinnacle slice as the fair hold-out; the blended season number mixes the two.
+
+## Predict upcoming fixtures
+
+Needs the trained model plus a live 1X2 snapshot. Pinnacle implied probabilities are the model’s strongest features; Bet365 is the price Kelly is sized against. football-data.co.uk only publishes after the match.
+
+```bash
+# Optional: add ODDS_API_KEY to .env (The Odds API, 500 free calls/month)
+PYTHONPATH=src python scripts/predict_upcoming.py --season 2026 --days 21
+```
+
+Without odds the script still lists fixtures, but it will skip scoring because the trained model is not the football-only model. Newly promoted clubs with no recent Big 5 history are skipped until they have seven completed matches. Lineups are filled with 0 until a live XI feed exists, so treat pre-lineup picks as provisional.
+
+Understat often has no dates until the week of kickoff. In that case the script falls back to ClubElo’s next-few-days fixture list, filtered to the current Big 5 squads (so Championship / 2. Bundesliga rows are dropped).
+
+Output: `data/processed/upcoming_predictions.csv`.
 
 ## Project layout
 
@@ -119,4 +135,4 @@ src/football_prediction/
 
 ## Status
 
-Free ingest and training are in place. Next: inspect the held-out log-loss vs bookmakers, then add a live odds client only if the model has an edge.
+Free ingest, training, and an upcoming-fixture scorer are in place. The 2025/26 hold-out did **not** beat Bet365 log-loss, so keep this on paper until a live Pinnacle feed exists and a later season confirms an edge.

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 import pandas as pd
 
-from football_prediction.features.panel import build_feature_table
+from football_prediction.features.panel import build_feature_table, upcoming_feature_table
 from football_prediction.training import feature_columns, split_by_season
 
 
@@ -144,3 +144,86 @@ def test_season_split_is_temporal() -> None:
     )
     assert "diff_lookback_xg_chain" in feature_columns(train)
     assert "diff_xg_elo" in feature_columns(train)
+
+
+def _history_panel(n_weeks: int = 8) -> pd.DataFrame:
+    start: datetime = datetime(2024, 8, 17, 15, 0)
+    rows: list[dict[str, object]] = []
+    source_id: int = 1
+    for week in range(n_weeks):
+        kickoff: datetime = start + timedelta(days=7 * week)
+        rows.append(_match(source_id, kickoff, "arsenal", "chelsea", "H", 1.2, 0.8, 2024))
+        source_id += 1
+        rows.append(
+            _match(
+                source_id,
+                kickoff + timedelta(hours=3),
+                "chelsea",
+                "arsenal",
+                "A",
+                0.7,
+                1.3,
+                2024,
+            )
+        )
+        source_id += 1
+    return pd.DataFrame(rows)
+
+
+def test_unplayed_fixture_uses_prior_history_only() -> None:
+    history = _history_panel()
+    upcoming = pd.DataFrame(
+        [
+            {
+                "source_id": 99,
+                "league": "ENG-Premier League",
+                "season": 2025,
+                "kickoff": datetime(2025, 8, 16, 15, 0),
+                "home_team": "arsenal",
+                "away_team": "chelsea",
+                "result": None,
+                "home_elo": 1800.0,
+                "away_elo": 1600.0,
+                "home_odds": 1.80,
+                "draw_odds": 3.50,
+                "away_odds": 4.50,
+                "pinnacle_home": 1.85,
+                "pinnacle_draw": 3.60,
+                "pinnacle_away": 4.40,
+            }
+        ]
+    )
+    features = upcoming_feature_table(history, upcoming, lookback_matches=3)
+    assert len(features) == 1
+    assert features.iloc[0]["result"] is None
+    assert float(features.iloc[0]["diff_lookback_xg"]) != 0.0
+
+
+def test_stale_history_is_not_treated_as_current_form() -> None:
+    start: datetime = datetime(2018, 8, 11, 15, 0)
+    rows: list[dict[str, object]] = []
+    source_id: int = 1
+    for week in range(8):
+        kickoff: datetime = start + timedelta(days=7 * week)
+        rows.append(_match(source_id, kickoff, "paderborn", "bayern", "A", 0.6, 2.0, 2018))
+        source_id += 1
+        rows.append(_match(source_id, kickoff + timedelta(hours=2), "bayern", "paderborn", "H", 2.1, 0.5, 2018))
+        source_id += 1
+    history = pd.DataFrame(rows)
+    upcoming = pd.DataFrame(
+        [
+            {
+                "source_id": 500,
+                "league": "GER-Bundesliga",
+                "season": 2026,
+                "kickoff": datetime(2026, 8, 22, 15, 0),
+                "home_team": "paderborn",
+                "away_team": "bayern",
+                "result": None,
+                "home_elo": 1500.0,
+                "away_elo": 2000.0,
+            }
+        ]
+    )
+    features = upcoming_feature_table(history, upcoming, lookback_matches=3)
+    assert features.empty

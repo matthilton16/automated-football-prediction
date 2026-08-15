@@ -73,6 +73,9 @@ def _standardise(frame: pd.DataFrame) -> pd.DataFrame:
             "AvgH": "avg_home",
             "AvgD": "avg_draw",
             "AvgA": "avg_away",
+            "AvgCH": "avg_home_close",
+            "AvgCD": "avg_draw_close",
+            "AvgCA": "avg_away_close",
             "PSH": "pinnacle_home",
             "PSD": "pinnacle_draw",
             "PSA": "pinnacle_away",
@@ -127,6 +130,12 @@ def _standardise(frame: pd.DataFrame) -> pd.DataFrame:
         "pinnacle_home_close",
         "pinnacle_draw_close",
         "pinnacle_away_close",
+        "avg_home",
+        "avg_draw",
+        "avg_away",
+        "avg_home_close",
+        "avg_draw_close",
+        "avg_away_close",
     ]
     present: List[str] = [col for col in keep if col in renamed.columns]
     out: pd.DataFrame = renamed[present].copy()
@@ -147,6 +156,12 @@ def _standardise(frame: pd.DataFrame) -> pd.DataFrame:
             "pinnacle_home_close",
             "pinnacle_draw_close",
             "pinnacle_away_close",
+            "avg_home",
+            "avg_draw",
+            "avg_away",
+            "avg_home_close",
+            "avg_draw_close",
+            "avg_away_close",
         }:
             out[column] = pd.to_numeric(out[column], errors="coerce")
     return out

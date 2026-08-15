@@ -64,7 +64,10 @@ def build_feature_table(panel: pd.DataFrame, lookback_matches: int) -> pd.DataFr
     if lookback_matches < 2:
         raise ValueError("lookback_matches must be at least 2 for momentum features")
     working: pd.DataFrame = panel
-    if "pinnacle_home" in panel.columns and "market_pinnacle_home" not in panel.columns:
+    if any(
+        col in panel.columns
+        for col in ("pinnacle_home", "b365_home", "pinnacle_home_close", "avg_home")
+    ):
         working = attach_market_features(panel)
     ordered: pd.DataFrame = working.sort_values("kickoff").reset_index(drop=True)
     history: Dict[str, List[PriorGame]] = {}
@@ -75,17 +78,20 @@ def build_feature_table(panel: pd.DataFrame, lookback_matches: int) -> pd.DataFr
         kickoff: datetime = pd.Timestamp(row.kickoff).to_pydatetime()
         home_priors: List[PriorGame] = history.get(row.home_team, [])
         away_priors: List[PriorGame] = history.get(row.away_team, [])
+        season: int = int(row.season)
         if (
             len(home_priors) >= lookback_matches
             and len(away_priors) >= lookback_matches
+            and _history_is_current(home_priors, season)
+            and _history_is_current(away_priors, season)
             and _has_elo(row)
         ):
             try:
                 home_feats: Dict[str, float] = _team_features(
-                    home_priors, kickoff, int(row.season), lookback_matches, venue="home"
+                    home_priors, kickoff, season, lookback_matches, venue="home"
                 )
                 away_feats: Dict[str, float] = _team_features(
-                    away_priors, kickoff, int(row.season), lookback_matches, venue="away"
+                    away_priors, kickoff, season, lookback_matches, venue="away"
                 )
                 diffs: Dict[str, float] = difference_feature_row(home_feats, away_feats)
                 diffs["diff_elo"] = home_minus_away(float(row.home_elo), float(row.away_elo))
@@ -94,17 +100,18 @@ def build_feature_table(panel: pd.DataFrame, lookback_matches: int) -> pd.DataFr
                 diffs["diff_xg_elo"] = home_minus_away(home_state.xg, away_state.xg)
                 diffs["diff_chain_elo"] = home_minus_away(home_state.chain, away_state.chain)
                 _add_lineup_diffs(diffs, row)
+                completed: bool = _is_completed(row)
                 feature_row: Dict[str, object] = {
                     "source_id": int(row.source_id),
                     "league": row.league,
-                    "season": int(row.season),
+                    "season": season,
                     "kickoff": kickoff,
                     "home_team": row.home_team,
                     "away_team": row.away_team,
-                    "result": row.result,
-                    "home_odds": float(row.home_odds),
-                    "draw_odds": float(row.draw_odds),
-                    "away_odds": float(row.away_odds),
+                    "result": str(row.result) if completed else None,
+                    "home_odds": _optional_float(getattr(row, "home_odds", None)),
+                    "draw_odds": _optional_float(getattr(row, "draw_odds", None)),
+                    "away_odds": _optional_float(getattr(row, "away_odds", None)),
                     **diffs,
                 }
                 _add_market_columns(feature_row, row)
@@ -112,6 +119,8 @@ def build_feature_table(panel: pd.DataFrame, lookback_matches: int) -> pd.DataFr
             except ValueError:
                 pass
 
+        if not _is_completed(row):
+            continue
         history.setdefault(row.home_team, []).append(_prior_from_row(row, is_home=True))
         history.setdefault(row.away_team, []).append(_prior_from_row(row, is_home=False))
         _update_metric_elo(
@@ -136,6 +145,23 @@ def build_feature_table(panel: pd.DataFrame, lookback_matches: int) -> pd.DataFr
     return pd.DataFrame(rows)
 
 
+def upcoming_feature_table(
+    history_panel: pd.DataFrame,
+    upcoming: pd.DataFrame,
+    lookback_matches: int,
+) -> pd.DataFrame:
+    """Build leak-free features for unplayed fixtures from completed history."""
+    if upcoming.empty:
+        return upcoming.copy()
+    combined: pd.DataFrame = pd.concat(
+        [history_panel, upcoming], ignore_index=True, sort=False
+    )
+    features: pd.DataFrame = build_feature_table(combined, lookback_matches)
+    upcoming_ids: set[int] = {int(match_id) for match_id in upcoming["source_id"].tolist()}
+    scored: pd.DataFrame = features[features["source_id"].map(int).isin(upcoming_ids)].copy()
+    return scored.reset_index(drop=True)
+
+
 def _prior_from_row(row: object, is_home: bool) -> PriorGame:
     kickoff: datetime = pd.Timestamp(getattr(row, "kickoff")).to_pydatetime()
     prefix: str = "home" if is_home else "away"
@@ -155,6 +181,25 @@ def _prior_from_row(row: object, is_home: bool) -> PriorGame:
         points=result_points(str(row.result), is_home),
         season=int(row.season),
     )
+
+
+def _is_completed(row: object) -> bool:
+    result: object = getattr(row, "result", None)
+    if result not in {"H", "D", "A"}:
+        return False
+    return pd.notna(_optional_float(getattr(row, "home_xg", None))) and pd.notna(
+        _optional_float(getattr(row, "away_xg", None))
+    )
+
+
+def _history_is_current(priors: List[PriorGame], season: int) -> bool:
+    """Skip sides whose last panel game is more than one season away.
+
+    Newly promoted clubs with no Big 5 history are already dropped by the
+    lookback check. This stops a 2019 Paderborn row being treated as form
+    for 2026/27.
+    """
+    return bool(priors) and priors[-1].season >= season - 2
 
 
 def _has_elo(row: object) -> bool:
@@ -188,7 +233,12 @@ def _add_market_columns(feature_row: Dict[str, object], row: object) -> None:
         "market_pinnacle_minus_b365",
     ):
         value: float = _optional_float(getattr(row, name, None))
-        feature_row[name] = 0.0 if pd.isna(value) else value
+        feature_row[name] = value
+    source: object = getattr(row, "odds_source", None)
+    if source is not None and not (isinstance(source, float) and pd.isna(source)):
+        label: str = str(source)
+        if label and label != "nan":
+            feature_row["odds_source"] = label
 
 
 def _optional_float(value: object) -> float:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Dict, List
 
@@ -42,6 +42,7 @@ class TrainResult:
     roi: float
     feature_names: List[str]
     selection_path: List[Dict[str, object]]
+    market_slices: Dict[str, Dict[str, object]] = field(default_factory=dict)
 
 
 def feature_columns(frame: pd.DataFrame) -> List[str]:
@@ -195,6 +196,40 @@ def evaluate_split(
         bookmaker_probability_rows(test),
     )
     return pipeline.classification, bookie, pipeline.betting
+
+
+def evaluate_market_slices(
+    config: AppConfig,
+    classifier: OutcomeClassifier,
+    test: pd.DataFrame,
+) -> Dict[str, Dict[str, object]]:
+    """Hold-out metrics split by whether Pinnacle, Avg, or Bet365 priced the row.
+
+    football-data.co.uk dropped Pinnacle after January 2026. The all-season
+    log-loss mixes a fair sharp-book test with a consensus-odds proxy.
+    """
+    if "odds_source" not in test.columns:
+        return {}
+    slices: Dict[str, Dict[str, object]] = {}
+    for source, group in test.groupby("odds_source", sort=True):
+        label: str = str(source)
+        if label in {"", "nan", "missing"} or len(group) < 20:
+            continue
+        try:
+            model_metrics, bookie_metrics, betting = evaluate_split(
+                config, classifier, group
+            )
+        except Exception:
+            continue
+        slices[label] = {
+            "n_test": int(len(group)),
+            "model_log_loss": model_metrics.log_loss,
+            "bookmaker_log_loss": bookie_metrics.log_loss,
+            "accuracy": model_metrics.accuracy,
+            "n_bets": betting.n_bets if betting is not None else 0,
+            "roi": betting.roi if betting is not None else 0.0,
+        }
+    return slices
 
 
 def save_metrics(result: TrainResult, path: Path) -> None:

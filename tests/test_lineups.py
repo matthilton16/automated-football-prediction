@@ -134,3 +134,38 @@ def test_market_features_use_pinnacle_and_line_move() -> None:
     out = attach_market_features(panel)
     assert float(out.iloc[0]["market_pinnacle_home"]) > 0.4
     assert float(out.iloc[0]["market_home_move"]) > 0.0
+    assert out.iloc[0]["odds_source"] == "pinnacle"
+
+
+def test_market_features_prefer_avg_over_bet365_when_pinnacle_missing() -> None:
+    panel = pd.DataFrame(
+        [
+            {
+                "avg_home": 1.90,
+                "avg_draw": 3.40,
+                "avg_away": 4.20,
+                "b365_home": 1.80,
+                "b365_draw": 3.50,
+                "b365_away": 4.50,
+            }
+        ]
+    )
+    out = attach_market_features(panel)
+    assert out.iloc[0]["odds_source"] == "avg"
+    assert float(out.iloc[0]["market_pinnacle_minus_b365"]) != 0.0
+
+
+def test_market_features_fall_back_to_bet365_when_pinnacle_and_avg_missing() -> None:
+    panel = pd.DataFrame(
+        [
+            {
+                "b365_home": 1.80,
+                "b365_draw": 3.50,
+                "b365_away": 4.50,
+            }
+        ]
+    )
+    out = attach_market_features(panel)
+    assert float(out.iloc[0]["market_pinnacle_home"]) > 0.4
+    assert float(out.iloc[0]["market_pinnacle_minus_b365"]) == 0.0
+    assert out.iloc[0]["odds_source"] == "b365"
